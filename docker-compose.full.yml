@@ -1,0 +1,47 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: ehr-rag-postgres
+    environment:
+      POSTGRES_DB: ehr_rag
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/01-init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ehr_rag"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ehr-rag-network
+
+  app:
+    build: .
+    container_name: ehr-rag-app
+    environment:
+      DATABASE_URL: postgresql://postgres:@postgres:5432/ehr_rag
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-cpu}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
+    volumes:
+      - ./fhir:/app/fhir:ro
+      - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - ehr-rag-network
+    stdin_open: true
+    tty: true
+
+volumes:
+  postgres_data:
+
+networks:
+  ehr-rag-network:
+    driver: bridge
